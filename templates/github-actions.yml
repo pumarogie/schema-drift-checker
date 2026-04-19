@@ -1,0 +1,32 @@
+name: Schema Drift Check
+
+on:
+  pull_request:
+    paths:
+      - 'src/lib/db/migrations/**'
+      - 'prisma/migrations/**'
+      - 'migrations/**'
+      - 'drift.config.ts'
+      - 'scripts/schema-drift/**'
+
+jobs:
+  drift:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - uses: pnpm/action-setup@v3
+        with:
+          version: 9
+
+      - name: Install deps
+        run: pnpm install --frozen-lockfile
+
+      - name: Check for schema drift
+        env:
+          PRODUCTION_DATABASE_URL_UNPOOLED: ${{ secrets.PRODUCTION_DATABASE_URL_UNPOOLED }}
+        run: pnpm tsx scripts/schema-drift/index.ts

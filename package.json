@@ -1,0 +1,20 @@
+{
+  "name": "schema-drift-checker",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Copy-paste template that detects Postgres schema drift in CI before it hits production.",
+  "type": "module",
+  "scripts": {
+    "check": "tsx scripts/schema-drift/index.ts",
+    "typecheck": "tsc --noEmit",
+    "lint": "oxlint scripts templates",
+    "lint:fix": "oxlint scripts templates --fix"
+  },
+  "devDependencies": {
+    "@types/node": "^20.11.0",
+    "oxlint": "^1.60.0",
+    "postgres": "^3.4.5",
+    "tsx": "^4.7.0",
+    "typescript": "^5.4.0"
+  }
+}
