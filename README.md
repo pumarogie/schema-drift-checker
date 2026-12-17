@@ -1,27 +1,24 @@
-# schema-drift-checker
+# PostgreSQL migration drift checker
 
-A copy-paste template that detects Postgres schema drift **before** it breaks production.
+Compare migration files with the history recorded in PostgreSQL. The CLI reports pending local migrations and database entries missing from the checkout. It cannot infer unrecorded SQL changes from migration history.
 
-Three checks:
+Adapters cover Drizzle, Prisma, TypeORM, Sequelize, Kysely and directories of SQL files. Structural comparisons accept an explicit schema snapshot or a custom adapter reader.
 
-1. **Missing migrations** — local migrations not yet applied to the target DB.
-2. **Unknown migrations** — migrations applied to the target DB that don't exist locally (someone ran SQL directly, or a branch was reverted without rolling back).
-3. **Structural drift** — live DB tables/columns/indexes/FKs that don't match the ORM's declared schema.
+## Add to a project
 
-Works with **Drizzle, Prisma, TypeORM, Sequelize, Kysely**, and a generic `sql-dir` fallback. Provider-agnostic: Neon, Supabase, RDS, Fly, plain Postgres.
+Use Node.js 22 or newer. Run these commands from the target project root.
 
-Exits `0` clean, `1` on drift, `2` on config/connection errors. Drop into CI.
-
-## Install (copy-paste)
-
-```bash
-# from your project root
-cp -r /path/to/schema-drift-checker/scripts/schema-drift scripts/
-cp /path/to/schema-drift-checker/templates/drift.config.example.ts drift.config.ts
+```sh
+mkdir -p scripts
+cp -R /path/to/schema-drift-checker/scripts/schema-drift scripts/
 pnpm add -D tsx postgres
 ```
 
-Then edit `drift.config.ts` to match your adapter + migration path.
+Create `drift.config.ts` at the project root using one of the examples below. For a first run against a development database, restrict connection lookup to `envVars: ['DATABASE_URL']` and set that variable in the shell.
+
+```sh
+pnpm exec tsx scripts/schema-drift/index.ts --json
+```
 
 Add a script to `package.json`:
 
@@ -40,7 +37,7 @@ export default {
   adapter: 'drizzle',
   migrationsPath: 'src/lib/db/migrations',
   structural: { enabled: false },
-} satisfies DriftConfig;
+};
 ```
 
 ### Prisma
@@ -50,7 +47,7 @@ export default {
   adapter: 'prisma',
   migrationsPath: 'prisma/migrations',
   structural: { enabled: false },
-} satisfies DriftConfig;
+};
 ```
 
 ### TypeORM / Sequelize / Kysely
@@ -59,8 +56,8 @@ export default {
 export default {
   adapter: 'typeorm',   // or 'sequelize' | 'kysely'
   migrationsPath: 'src/migrations',
-  sqlDir: { trackingTable: 'migrations' }, // override if non-default
-} satisfies DriftConfig;
+  // Defaults are migrations, SequelizeMeta and kysely_migration respectively.
+};
 ```
 
 ### Generic SQL folder
@@ -69,23 +66,27 @@ export default {
 export default {
   adapter: 'sql-dir',
   migrationsPath: 'db/migrations',
-  sqlDir: { trackingTable: 'schema_migrations', trackingColumn: 'version' },
-} satisfies DriftConfig;
+  sqlDir: { trackingTable: 'schema_migrations', trackingColumn: 'name' },
+};
 ```
 
 ## Structural drift
 
-Off by default — enabling it naively produces noise in projects with Supabase's `auth.*`, Postgres extensions, etc. Turn it on once you've curated `excludeTables` / `includeSchemas`:
+Set `structural.expectedSchema` to a [normalized schema](scripts/schema-drift/adapters/types.ts) from a trusted reference. The following example checks a single table with one required column and no indexes or foreign keys.
 
 ```ts
 structural: {
   enabled: true,
-  includeSchemas: ['public'],
-  excludeTables: ['auth.users', 'storage.objects', 'drizzle.__drizzle_migrations'],
+  includeTables: ['public.notes'],
+  expectedSchema: { tables: [{
+    schema: 'public', name: 'notes',
+    columns: [{ name: 'body', dataType: 'text', nullable: false, default: null }],
+    indexes: [], foreignKeys: [],
+  }] },
 }
 ```
 
-Each adapter's `readExpectedSchema()` currently throws — wire your own glue by importing your schema module and converting to `NormalizedSchema` (see [scripts/schema-drift/adapters/types.ts](scripts/schema-drift/adapters/types.ts)). Migration-set checks (1 & 2) work out of the box with no glue.
+Include the same tables on both sides. Use qualified names for foreign key targets. Run with `--strict` so reader errors fail CI. Automatic ORM schema extraction still requires a custom `readExpectedSchema()`. Index comparison covers column names and uniqueness. Expression and partial indexes need separate review.
 
 ## CI
 
@@ -93,9 +94,9 @@ Copy [templates/github-actions.yml](templates/github-actions.yml) to `.github/wo
 
 ## Connection string resolution
 
-Tried in order: `PRODUCTION_DATABASE_URL_UNPOOLED` → `PRODUCTION_DATABASE_URL` → `DATABASE_URL_UNPOOLED` → `DATABASE_URL`. Override via `envVars` in `drift.config.ts`.
+The default order is `PRODUCTION_DATABASE_URL_UNPOOLED` → `PRODUCTION_DATABASE_URL` → `DATABASE_URL_UNPOOLED` → `DATABASE_URL`. Override via `envVars` in `drift.config.ts`.
 
-SSL required by default for remote hosts; auto-disabled for `localhost` / `127.0.0.1` / `*.local`.
+SSL is required by default for remote hosts and auto-disabled for `localhost` / `127.0.0.1` / `*.local`.
 
 ## Exit codes
 

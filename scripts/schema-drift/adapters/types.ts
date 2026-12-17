@@ -51,6 +51,7 @@ export interface DriftConfig {
   envVars?: string[];
   structural?: {
     enabled: boolean;
+    expectedSchema?: NormalizedSchema;
     includeTables?: string[];
     excludeTables?: string[];
     includeSchemas?: string[];
@@ -58,6 +59,6 @@ export interface DriftConfig {
   remediationCommand?: string;
   sqlDir?: {
     trackingTable: string;
-    trackingColumn: string;
+    trackingColumn?: string;
   };
 }

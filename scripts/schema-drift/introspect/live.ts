@@ -115,23 +115,25 @@ async function readForeignKeys(sql: Sql, schema: string, table: string): Promise
     ordinal_position: number;
   }[]>`
     SELECT
-      tc.constraint_name,
-      kcu.column_name,
-      kcu.ordinal_position,
-      ccu.table_schema AS foreign_table_schema,
-      ccu.table_name AS foreign_table_name,
-      ccu.column_name AS foreign_column_name
-    FROM information_schema.table_constraints tc
-    JOIN information_schema.key_column_usage kcu
-      ON tc.constraint_name = kcu.constraint_name
-      AND tc.table_schema = kcu.table_schema
-    JOIN information_schema.constraint_column_usage ccu
-      ON ccu.constraint_name = tc.constraint_name
-      AND ccu.table_schema = tc.table_schema
-    WHERE tc.constraint_type = 'FOREIGN KEY'
-      AND tc.table_schema = ${schema}
-      AND tc.table_name = ${table}
-    ORDER BY tc.constraint_name, kcu.ordinal_position
+      fk.conname AS constraint_name,
+      src.attname AS column_name,
+      k.ordinal_position,
+      target_ns.nspname AS foreign_table_schema,
+      target.relname AS foreign_table_name,
+      dst.attname AS foreign_column_name
+    FROM pg_constraint fk
+    JOIN pg_class source ON source.oid = fk.conrelid
+    JOIN pg_namespace source_ns ON source_ns.oid = source.relnamespace
+    JOIN pg_class target ON target.oid = fk.confrelid
+    JOIN pg_namespace target_ns ON target_ns.oid = target.relnamespace
+    CROSS JOIN LATERAL unnest(fk.conkey, fk.confkey)
+      WITH ORDINALITY AS k(src_num, dst_num, ordinal_position)
+    JOIN pg_attribute src ON src.attrelid = fk.conrelid AND src.attnum = k.src_num
+    JOIN pg_attribute dst ON dst.attrelid = fk.confrelid AND dst.attnum = k.dst_num
+    WHERE fk.contype = 'f'
+      AND source_ns.nspname = ${schema}
+      AND source.relname = ${table}
+    ORDER BY fk.conname, k.ordinal_position
   `;
 
   const byName = new Map<string, ForeignKey>();
@@ -174,5 +176,5 @@ function canonicalizeType(dataType: string, udtName: string): string {
 function normalizeDefault(value: string | null): string | null {
   if (value == null) return null;
   const stripped = value.replace(/::[\w\s]+$/, '').trim();
-  return stripped.toLowerCase();
+  return stripped;
 }

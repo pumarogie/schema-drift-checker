@@ -14,7 +14,7 @@ async function main(): Promise<number> {
       skip: { type: 'string', multiple: true, default: [] },
       strict: { type: 'boolean', default: false },
     },
-    strict: false,
+    strict: true,
   });
 
   const skip = new Set((values.skip as string[]).flatMap((s) => s.split(',')));
@@ -55,7 +55,11 @@ async function main(): Promise<number> {
     let structuralError: string | null = null;
 
     if (config.structural?.enabled && !skip.has('structural')) {
-      if (!adapter.readExpectedSchema) {
+      const snapshot = config.structural.expectedSchema;
+      const readExpected = snapshot
+        ? async () => snapshot
+        : adapter.readExpectedSchema?.bind(adapter);
+      if (!readExpected) {
         structuralError = `Adapter ${adapter.name} does not support structural drift.`;
       } else {
         try {
@@ -65,7 +69,7 @@ async function main(): Promise<number> {
               includeTables: config.structural.includeTables,
               excludeTables: config.structural.excludeTables,
             }),
-            adapter.readExpectedSchema(),
+            readExpected(),
           ]);
           structural = checkStructural(live, expected);
         } catch (err) {
@@ -92,8 +96,8 @@ async function main(): Promise<number> {
       console.log(renderHuman(report));
     }
 
-    if (hasDrift(report)) return 1;
     if (values.strict && structuralError) return 2;
+    if (hasDrift(report)) return 1;
     return 0;
   } catch (err) {
     console.error('[ERROR] Unexpected failure during drift check:', err);
